@@ -137,7 +137,7 @@
   <div class="card wide">
     <h1>AQUA HOVER 300</h1>
     <div class="sub">水上を滑るホバー機で、浮きガードレールに囲まれたコースを3周するレース。</div>
-    <div class="sect"><span>マシン</span><span class="hint"><kbd>←</kbd><kbd>→</kbd> で選ぶ</span></div>
+    <div class="sect"><span>マシン</span><span class="hint"><kbd>←</kbd><kbd>→</kbd> で選ぶ　<kbd>Shift</kbd> でブーストを見る</span></div>
     <div id="machines" class="pick-grid"></div>
     <div id="machinedesc"></div>
     <div class="sect"><span>コース</span></div>
@@ -1576,6 +1576,17 @@
     g.computeVertexNormals();
     return g;
   }
+  // ブースト用の噴射口：エンジンの覆い（ナセル）の上面の中ほどに、覆いの曲面に沿った蓋を付ける。
+  // e：噴射口の出口、len・nac：jetNozzle に渡したのと同じ値。widthK：蓋の幅（覆いの周の角度の割合）
+  // open：開いたときの蓋の角度 [rad]（大きいほど立つ。小さいと後ろへ倒れたひさしのように開き、炎はその下から噴く）
+  // split：指定すると蓋を中央で 2 枚に割り、それぞれ外へ（split [rad]）傾けながら開く（斜め上へ開く）
+  function ventOn(e, len, nac, widthK, open) {
+    const RN = e.r * 1.3 * 1.1, L = Math.max(nac.len, len * 0.6), z0 = e.z + len * 0.5, z1 = e.z + L;
+    return { x: e.x, y: e.y, rad: RN, sy: nac.sy || 1, zc: z0 + (z1 - z0) * 0.48, l: Math.min(1.0, (z1 - z0) * 0.5), a: widthK || 0.62, open: open || 1.85 };
+  }
+
+  // 部品を軸の点 (px, py, pz) で回せるよう包む（形は機体の座標のまま）。変形の対象にする部品に使う
+  function pivot(obj, px, py, pz) { const g = new T.Group(); g.position.set(px, py, pz); obj.position.x -= px; obj.position.y -= py; obj.position.z -= pz; g.add(obj); return g; }
   // 航行灯（左が赤・右が緑）
   function navLights(b, m, x, y, z) {
     for (const s of [-1, 1]) { const l = mesh(new T.SphereGeometry(0.07, 12, 8), s < 0 ? m.navRed : m.navGreen); l.position.set(s * x, y, z); b.add(l); }
@@ -1627,7 +1638,7 @@
       pg.applyMatrix4(mtx.makeRotationY(a));
       petals.push(pg);
     }
-    g.add(mesh(mergeGeos(petals), m.nozzleDark));
+    const petalMesh = mesh(mergeGeos(petals), m.nozzleDark); g.add(petalMesh); g.userData.petals = petalMesh;
     // 内壁：出口の近くは暗く、奥ほど橙に光る
     const inner = new T.LatheGeometry([V(r * 0.95, 0.03), V(r * 0.9, len * 0.35), V(r * 0.82, len * 0.7)], SEG), ip = inner.attributes.position, ic = new Float32Array(ip.count * 3);
     for (let i = 0; i < ip.count; i++) { const f = Math.pow(Math.min(1, ip.getY(i) / (len * 0.7)), 1.6); ic[i * 3] = 0.05 + 0.95 * f; ic[i * 3 + 1] = 0.05 + 0.42 * f; ic[i * 3 + 2] = 0.06 + 0.12 * f; }
@@ -1653,15 +1664,19 @@
       const ex = [{ x: -0.68, y: 0.52, z: -3.0, r: 0.31 }, { x: 0.68, y: 0.52, z: -3.0, r: 0.31 }];
       b.add(mesh(chiselLoft({ len: 5.8, halfW: 1.28, height: 1.05, tipW: 0.62, tipLift: 0.22 }).translate(0, 0.28, 0.25), m.paint));          // 胴体
       for (const s of [-1, 1]) {
-        b.add(podMesh(chiselLoft({ len: 3.8, halfW: 0.52, height: 0.58, tipW: 0.26, tipLift: 0.12, bulge: 0.04 }).translate(s * 1.68, 0.02, -0.3), m, true));   // 両脇の浮き（底面だけ光る）
+        const pod = podMesh(chiselLoft({ len: 3.8, halfW: 0.52, height: 0.58, tipW: 0.26, tipLift: 0.12, bulge: 0.04 }).translate(s * 1.68, 0.02, -0.3), m, true);   // 両脇の浮き（底面だけ光る）
+        b.add(pod);
       }
-      b.add(mesh(chiselLoft({ len: 3.0, halfW: 2.0, height: 0.17, tipW: 0.5, round: 8, bulge: 0.02 }).translate(0, 0.24, -0.9), m.paint));     // 平たい翼
+      const wing = mesh(chiselLoft({ len: 3.0, halfW: 2.0, height: 0.17, tipW: 0.5, round: 8, bulge: 0.02 }).translate(0, 0.24, -0.9), m.paint);     // 平たい翼
+      b.add(wing);
       b.add(mesh(chiselLoft({ len: 2.0, halfW: 0.56, height: 0.52, tipW: 0.22, tipLift: 0.05, round: 9 }).translate(0, 0.66, 0.55), m.glass));  // 操縦席
-      b.add(mesh(finGeo([[-1.35, 0], [0.35, 0], [-0.75, 1.15], [-1.25, 1.25]], 0.1).translate(0, 0.95, -1.55), m.paint));   // 尾翼（後ろへ流れる）
+      const tail = pivot(mesh(finGeo([[-1.35, 0], [0.35, 0], [-0.75, 1.15], [-1.25, 1.25]], 0.1).translate(0, 0.95, -1.55), m.paint), 0, 0.95, -1.4);   // 尾翼（後ろへ流れる）
+      b.add(tail);
       b.add(mesh(chiselLoft({ len: 1.7, halfW: 0.3, height: 0.2, tipW: 0.12, round: 7 }).translate(0, 0.88, 1.75), m.accent));                 // 機首の稜線の飾り
       navLights(b, m, 1.98, 0.36, -1.85);
-      for (const e of ex) b.add(jetNozzle(m, e, 1.0, { len: 2.5, sy: 0.85 }));   // 胴の両脇に沿うエンジン
-      return { body: b, exhausts: ex };
+      const nac = { len: 2.5, sy: 0.85 };
+      for (const e of ex) b.add(jetNozzle(m, e, 1.0, nac));   // 胴の両脇に沿うエンジン
+      return { body: b, exhausts: ex, vents: ex.map((e) => ventOn(e, 1.0, nac, 0.62, 0.52)) };   // 蓋は浅く開き、風を受け流す形にする
     },
     // 2. 円盤
     disc(m) {
@@ -1678,10 +1693,13 @@
         chev.position.set(s * 0.36, 1.03, 1.25); chev.rotation.y = -s * 0.45; b.add(chev);
         const fin = mesh(finGeo([[-0.45, 0], [0.35, 0], [-0.25, 0.62], [-0.5, 0.64]], 0.07), m.paint);   // 尾翼はナセルの上に立てる
         fin.position.set(s * 0.8, 1.22, -1.75); fin.rotation.z = s * 0.35; b.add(fin);
+       
+       
       }
       navLights(b, m, 2.38, 0.6, 0);
-      for (const e of ex) b.add(jetNozzle(m, e, 0.95, { len: 2.3, sy: 0.9 }));   // 円盤の後ろの上に載せたエンジン
-      return { body: b, exhausts: ex };
+      const nac = { len: 2.3, sy: 0.9 };
+      for (const e of ex) b.add(jetNozzle(m, e, 0.95, nac));   // 円盤の後ろの上に載せたエンジン
+      return { body: b, exhausts: ex, vents: ex.map((e) => ventOn(e, 0.95, nac, 0.62, 0.52)) };
     },
     // 3. いままでのデザイン（縁を丸め、部品を滑らかにした）
     classic(m) {
@@ -1695,14 +1713,18 @@
       const V = (x, y) => new T.Vector2(x, y), podPts = [];
       for (let i = 0; i <= 24; i++) { const u = i / 24, y = -2.5 + 5 * u, rr = 0.42 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.min(u, 1 - u) * 5.5) / 2), 0.6); podPts.push(V(Math.max(0.001, rr), y)); }
       for (const s of [-1, 1]) {
-        b.add(podMesh(new T.LatheGeometry(podPts, 40).rotateX(Math.PI / 2).translate(s * 1.5, 0.1, -0.1), m));   // 両脇の浮き（両端の丸い筒）
+        const pod = podMesh(new T.LatheGeometry(podPts, 40).rotateX(Math.PI / 2).translate(s * 1.5, 0.1, -0.1), m);   // 両脇の浮き（両端の丸い筒）
+        b.add(pod);
       }
       b.add(mesh(new T.SphereGeometry(0.75, 40, 24).scale(1, 0.6, 1.7).translate(0, 0.85, 0.35), m.glass));
-      b.add(mesh(finGeo([[-0.6, 0], [0.45, 0], [-0.35, 1.05], [-0.65, 1.1]], 0.12).translate(0, 1.05, -1.8), m.paint));   // 尾翼
-      b.add(mesh(wingGeo([[-1.3, -0.25], [1.3, -0.25], [1.2, 0.3], [-1.2, 0.3]], 0.07).translate(0, 1.95, -2.05), m.paint));   // 後ろの翼
+      const tail = pivot(mesh(finGeo([[-0.6, 0], [0.45, 0], [-0.35, 1.05], [-0.65, 1.1]], 0.12).translate(0, 1.05, -1.8), m.paint), 0, 1.05, -1.6);   // 尾翼
+      b.add(tail);
+      const rw = pivot(mesh(wingGeo([[-1.3, -0.25], [1.3, -0.25], [1.2, 0.3], [-1.2, 0.3]], 0.07).translate(0, 1.95, -2.05), m.paint), 0, 1.95, -2.05);   // 後ろの翼
+      b.add(rw);
       navLights(b, m, 1.42, 0.72, -1.9);
-      for (const e of ex) b.add(jetNozzle(m, e, 1.0, { len: 2.0 }));   // 船体の後ろの上に載せたエンジン
-      return { body: b, exhausts: ex };
+      const nac = { len: 2.0 };
+      for (const e of ex) b.add(jetNozzle(m, e, 1.0, nac));   // 船体の後ろの上に載せたエンジン
+      return { body: b, exhausts: ex, vents: ex.map((e) => ventOn(e, 1.0, nac, 0.62, 0.52)) };
     },
     // 4. 水滴（前が丸く、後ろへ細くなる）
     drop(m) {
@@ -1720,15 +1742,19 @@
       b.add(mesh(lathe, m.paint));
       b.add(mesh(new T.TorusGeometry(1.2, 0.07, 12, 80).scale(1, 0.62, 1).translate(0, 0.62, 0.4), m.accent));   // 胴の金属の帯
       b.add(mesh(new T.SphereGeometry(0.62, 40, 24).scale(1, 0.6, 1.6).translate(0, 1.22, 0.75), m.glass));     // 操縦席
-      b.add(mesh(finGeo([[-0.7, 0], [0.5, 0], [-0.4, 0.85], [-0.75, 0.9]], 0.08).translate(0, 0.95, -1.75), m.paint));   // 縦の尾翼
+      const tail = pivot(mesh(finGeo([[-0.7, 0], [0.5, 0], [-0.4, 0.85], [-0.75, 0.9]], 0.08).translate(0, 0.95, -1.75), m.paint), 0, 0.95, -1.6);   // 縦の尾翼
+      b.add(tail);
       for (const s of [-1, 1]) {
         const fin = mesh(wingGeo([[0, -0.45], [0.9, -0.2], [0.95, 0.25], [0, 0.4]], 0.05), m.paint);
         fin.position.set(s * 0.35, 0.5, -1.9); fin.scale.x = s; fin.rotation.z = s * 0.15; b.add(fin);
+       
+       
       }
       b.add(podMesh(new T.SphereGeometry(1.0, 48, 20).scale(0.95, 0.32, 2.1).translate(0, 0.2, -0.1), m));            // 胴体の下の浮上装置
       navLights(b, m, 1.28, 0.5, -1.95);
-      for (const e of ex) b.add(jetNozzle(m, e, 0.9, { len: 2.0, sy: 0.72 }));   // 胴の後ろがそのまま流れ込むエンジン
-      return { body: b, exhausts: ex };
+      const nac = { len: 2.0, sy: 0.72 };
+      for (const e of ex) b.add(jetNozzle(m, e, 0.9, nac));   // 胴の後ろがそのまま流れ込むエンジン
+      return { body: b, exhausts: ex, vents: [{ ...ventOn(ex[0], 0.9, nac, 0.7, 0.3), split: 0.55 }] };   // 中央で割れた 2 枚の蓋が、斜め上へ開く
     },
   };
 
@@ -1807,13 +1833,49 @@
     const pod = mats.pod.userData.glow, phase = Math.random() * 6.28;
     const root = new T.Group();
     const body = def.body; root.add(body);
+    const petals = []; body.traverse((o) => { if (o.userData.petals) petals.push(o.userData.petals); });
+    let morphT = 0, burnT = 0, lastTime = null;
 
     const outerMat = flameMaterial(0xd8f2ff, 0x3f7dff, 0xff7a2a);
     const coreMat = flameMaterial(0xffffff, 0x9fe6ff, 0xffc070);
+    const burnerMat = flameMaterial(0xffb060, 0xff5a10, 0xc02000);   // 白く飛ばないよう、芯から橙にする
     const hazeMat = hazeMaterial();
     const diamondMat = new T.MeshBasicMaterial({ color: 0xffe6c4, transparent: true, opacity: 0.5, blending: T.AdditiveBlending, depthWrite: false });
     const nozzleMat = new T.MeshBasicMaterial({ color: 0xbfe9ff, transparent: true, opacity: 0.9, blending: T.AdditiveBlending, depthWrite: false });
     const BASE_LEN = 3.2;
+    // ---- ブースト用の噴射口：ふだんは覆いの曲面に沿った蓋で閉じていて、ブーストで蓋が跳ね上がり、中から炎が噴き出す ----
+    const lidMat = mats.paint.clone(); lidMat.side = T.DoubleSide;
+    const holeMat = new T.MeshBasicMaterial({ color: 0x0a0c10 });
+    const holeGlowMat = new T.MeshBasicMaterial({ color: 0xff7a20, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false });
+    const ventCoreMat = flameMaterial(0xfff4d8, 0xffb050, 0xff5a10);
+    const ventFireMat = flameMaterial(0xffc070, 0xff6a18, 0xd02a00);   // 蓋の下から噴く炎（後ろの噴射口の炎より濃く）
+    const vents = (def.vents || []).map((v) => {
+      const top = v.y + v.rad * v.sy;
+      // 穴：蓋の下の暗い開口部と、奥の赤い光
+      const holeGeo = new T.PlaneGeometry(v.rad * v.a * 1.5, v.l * 0.92).rotateX(-Math.PI / 2);
+      const hole = mesh(holeGeo, holeMat); hole.position.set(v.x, top - 0.01, v.zc); body.add(hole);
+      const glow = mesh(holeGeo, holeGlowMat); glow.position.set(v.x, top - 0.005, v.zc); body.add(glow);
+      // 蓋：覆いと同じ半径の曲面の一部。前の縁を軸に、後ろの縁が跳ね上がる
+      // 蓋：覆いと同じ半径の曲面の一部。前の縁（の上の中央）を軸に、後ろの縁が跳ね上がる。split なら左右 2 枚
+      const halves = v.split ? [[1, Math.PI - v.a, v.a], [-1, Math.PI, v.a]] : [[0, Math.PI - v.a, 2 * v.a]];
+      const lids = halves.map(([side, th0, thL]) => {
+        const lidGeo = new T.CylinderGeometry(v.rad + 0.015, v.rad + 0.015, v.l, 16, 1, true, th0, thL).rotateX(Math.PI / 2);
+        lidGeo.scale(1, v.sy, 1);
+        lidGeo.translate(0, -v.rad * v.sy, -v.l / 2);   // 軸（前の縁の上の中央）を原点に
+        const lid = new T.Group(); lid.position.set(v.x, top, v.zc + v.l / 2);
+        lid.add(mesh(lidGeo, lidMat));
+        const rw = v.rad * v.a * (side ? 0.8 : 1.6);
+        lid.add(mesh(new T.BoxGeometry(rw, 0.03, 0.05).translate(side * rw / 2, 0.005, -v.l), mats.accent));   // 後ろの縁の金属
+        body.add(lid);
+        return { lid, side };
+      });
+      // 炎：穴の中から後ろ上へ噴き出す
+      const fire = new T.Group(); fire.position.set(v.x, top - 0.05, v.zc - v.l * 0.1); fire.rotation.x = 0.32;
+      const k = v.rad / 0.44;
+      fire.add(mesh(rearCone(0.42 * k, 3.4), ventFireMat), mesh(rearCone(0.2 * k, 2.0), ventCoreMat));
+      fire.visible = false; body.add(fire);
+      return { lids, fire, hole, open: v.open, split: v.split || 0 };
+    });
     const flames = [];
     for (const e of def.exhausts) {
       const g = new T.Group(); g.position.set(e.x, e.y, e.z); body.add(g);
@@ -1822,7 +1884,9 @@
       const core = mesh(rearCone(0.2 * k, BASE_LEN * 0.6), coreMat);
       const glow = mesh(new T.CircleGeometry(0.3 * k, 24).rotateY(Math.PI), nozzleMat);   // 噴射口の奥の光（後ろ向き。タービンの手前に置く）
       glow.position.z = e.r * 0.9;
-      const flame = new T.Group(); flame.add(outer, core); g.add(flame, glow);
+      // アフターバーナー：ブースト中だけ、太く長い橙の炎を外側に重ねる
+      const burner = mesh(rearCone(0.62 * k, BASE_LEN * 1.25), burnerMat);
+      const flame = new T.Group(); flame.add(outer, core, burner); g.add(flame, glow);
       const diamonds = [];
       for (let i = 0; i < 4; i++) {
         const d = mesh(new T.SphereGeometry(0.06 * k * (1 - i * 0.15), 10, 8), diamondMat);   // 小さく細長い節を、奥ほど小さく
@@ -1840,6 +1904,20 @@
       // power: 0〜1（アクセル）、boosting: ブースト中か
       // jetOn: false のあいだは点火前の暖機（短い種火だけ。後ろの揺らぎは出さない）。浮上装置の光はそのまま
       update(time, power, boosting, jetOn = true) {
+        const dt = lastTime == null ? 0 : Math.min(0.1, Math.max(0, time - lastTime)); lastTime = time;
+        // 噴射口の蓋：ブーストを踏んだ瞬間に跳ね上がり（約 0.1 秒）、やめると炎が先に消え、蓋はゆっくり閉じる（約 1.6 秒）
+        const boostOn = boosting && jetOn;
+        morphT = boostOn ? Math.min(1, morphT + dt * 10) : Math.max(0, morphT - dt / 1.6);
+        burnT = boostOn ? Math.min(1, burnT + dt * 14) : Math.max(0, burnT - dt * 3);
+        const e = boostOn ? 1 - Math.pow(1 - morphT, 3) : morphT * morphT * (3 - 2 * morphT);   // 開くときは勢いよく、戻るときはなめらかに
+        for (const v of vents) {
+          for (const L of v.lids) L.lid.rotation.set(v.open * e, 0, L.side * v.split * e);   // 後ろの縁が持ち上がる（2 枚なら外へも傾く）
+          v.fire.visible = burnT > 0.01;
+          v.fire.scale.set(0.7 + 0.3 * burnT, 0.7 + 0.3 * burnT, burnT * (0.9 + 0.12 * Math.sin(time * 61 + phase)));
+        }
+        holeGlowMat.opacity = Math.max(burnT, e * 0.35);
+        for (const vm of [ventCoreMat, ventFireMat]) { vm.uniforms.uTime.value = time; vm.uniforms.uPower.value = 1.1 * burnT * (0.85 + 0.15 * Math.sin(time * 53 + phase)); vm.uniforms.uBoost.value = 1; }
+        for (const pm of petals) pm.scale.set(1 + 0.15 * e, 1, 1 + 0.15 * e);   // 後ろの噴射口の花弁も少し開く
         // 点火前（jetOn = false）は暖機中：短く弱い種火だけをゆらめかせる（後ろの空気の揺らぎは出さない）
         const idle = !jetOn;
         if (idle) { power = 0; boosting = false; }
@@ -1852,6 +1930,7 @@
         for (const m of [outerMat, coreMat]) {
           m.uniforms.uTime.value = time; m.uniforms.uPower.value = pw; m.uniforms.uBoost.value = boosting ? 1 : 0;
         }
+        burnerMat.uniforms.uTime.value = time; burnerMat.uniforms.uPower.value = 0.42 * burnT * (0.85 + 0.15 * Math.sin(time * 67)); burnerMat.uniforms.uBoost.value = 1;
         hazeMat.uniforms.uTime.value = time; hazeMat.uniforms.uPower.value = 0.25 + 0.55 * power + (boosting ? 0.4 : 0);
         diamondMat.opacity = idle ? 0 : Math.min(0.75, 0.05 + 0.3 * power + (boosting ? 0.4 : 0)) * (0.85 + 0.15 * Math.sin(time * 47));
         nozzleMat.color.setHex(boosting ? 0xffd9a8 : 0xbfe9ff);
@@ -1860,7 +1939,8 @@
         mats.inner.color.setRGB(ig * (boosting ? 1.1 : 1), ig * (boosting ? 1.05 : 0.95), ig * (boosting ? 1.2 : 0.9));
         for (const f of flames) {
           const flick = 1 + 0.06 * Math.sin(time * 53 + f.flame.id);
-          f.flame.scale.set(1 + 0.05 * Math.sin(time * 71), 1, len * flick);
+          const wide = 1 + 0.35 * burnT;   // アフターバーナー中は炎が太くなる
+          f.flame.scale.set((1 + 0.05 * Math.sin(time * 71)) * wide, wide, len * flick);
           f.haze.scale.set(1, 1, 0.6 + 0.5 * len);
         }
       },
@@ -2854,7 +2934,8 @@ const MACHINES = [
 const STAT_NAMES = ['最高速', '加速', '旋回', 'ブースト', '重さ'];
 // 推力と最高速から空気抵抗の係数を決める（推力 = DRAG1·v + drag2·v² が最高速でつり合う）
 for (const M of MACHINES) M.drag2 = (M.thrust - DRAG1 * M.top) / (M.top * M.top);
-const AI_SKILL = [0.985, 0.97, 0.955];   // 選ばれなかったマシンを AI が走らせる強さ（並び順）
+const AI_SKILL = [1.0, 0.99, 0.98];      // 選ばれなかったマシンを AI が走らせる強さ（並び順）
+const AI_GRIP = 46;                      // AI がカーブで使う横方向の踏ん張り [m/s^2]（大きいほど攻める）
 
 const racers = MACHINES.map((M, mi) => {
   const m = makeCraft(M.color, M.id);
@@ -2960,13 +3041,24 @@ function aiControl(r, dt) {
   const ti = wrap(r.idx + Math.round(look / SEG));
   let tx = TPx[ti] + TNx[ti] * r.lane, tz = TPz[ti] + TNz[ti] * r.lane;
   if (row && rowAhead > 6) { tx = TPx[row.i] + TNx[row.i] * row.center; tz = TPz[row.i] + TNz[row.i] * row.center; }   // 次の列の通り道を直接ねらう
+  // 飛び越し用の台に乗る直前からは、着水する辺り（台の先 約 130 m のコースの中心）へ機首を向ける。
+  // 跳んでいる間はほぼ曲がれないので、カーブの途中でまっすぐ飛んでコースの外側の機雷へ落ちないように
+  if (jump) { const a = sdiff(jump.i, r.idx) * SEG; if (a < 60) { const li = wrap(jump.i + Math.round(130 / SEG)); tx = TPx[li]; tz = TPz[li]; } }
   const fx = Math.sin(r.h), fz = Math.cos(r.h), rx = -fz, rz = fx;
   const dx = tx - r.x, dz = tz - r.z;
   const ang = Math.atan2(dx * rx + dz * rz, dx * fx + dz * fz);
   c.steer = clamp(ang * 2.4, -1, 1);
-  let kmax = 0;
-  const range = Math.round((30 + speed * 1.7) / SEG);
-  for (let j = 0; j < range; j += 4) kmax = Math.max(kmax, TK[wrap(r.idx + j)]);
+  // 先のカーブごとに「そこで曲がれる速さ」と「そこまでにブレーキで落とせる速さ」を比べ、いま出してよい速さを決める。
+  // 曲がる手前ぎりぎりまで踏み、必要な所でだけブレーキを掛ける（遠くのカーブを見て早めに緩めない）
+  const LAT = AI_GRIP * r.M.corner, BRK = 30;   // AI が使う横方向の踏ん張り [m/s^2]・ブレーキの減速 [m/s^2]
+  let vCurve = Infinity;
+  const range = Math.round((40 + speed * 2.4) / SEG);
+  for (let j = 0; j < range; j += 3) {
+    const k = TK[wrap(r.idx + j)];
+    if (k < 1e-4) continue;
+    const vc = Math.sqrt(LAT / k);
+    vCurve = Math.min(vCurve, Math.sqrt(vc * vc + 2 * BRK * j * SEG));
+  }
   // 先頭との差で少しだけ強さを調整
   let rubber = 1;
   if (state === 'race' && !player.finished) {
@@ -2974,12 +3066,14 @@ function aiControl(r, dt) {
     rubber = clamp(1 + diff / 4000, 0.96, 1.04);
   }
   const vmax = r.M.top * (r.padT > 0 ? 1.9 : r.aiBoostT > 0 ? 1.5 : 1) * r.skill * rubber;   // パネルの勢いをブレーキで殺さない
-  let vT = Math.min(vmax, Math.sqrt(34 * r.M.corner / Math.max(kmax, 1e-5)));
+  let vT = Math.min(vmax, vCurve);
+  if (row) vT = Math.min(vT, 72 * r.M.turn * Math.sqrt(r.M.grip / 3));   // 機雷原の通路だけは、曲がりやすさに応じて少し抑える
   c.throttle = speed < vT ? 1 : 0;
-  c.brake = speed > vT + 7 ? 1 : 0;
-  c.air = Math.abs(ang) > 0.32 && speed > 35 && r.alt <= 0;
+  c.brake = speed > vT + 3 ? 1 : 0;
+  c.air = Math.abs(ang) > 0.28 && speed > 35 && r.alt <= 0;   // 切り込むときはエアブレーキで滑らせる（ブーストも溜まる）
   r.aiBoostT -= dt;
-  if (r.aiBoostT <= 0 && r.boost > 0.6 && kmax < 0.003 && speed > 50) r.aiBoostT = 1.2 + rand();
+  // ブースト：先にブレーキの要るカーブが無ければ、ゲージが少しでも溜まっていれば使う
+  if (r.aiBoostT <= 0 && r.boost > 0.3 && vCurve > r.M.top * 1.35 && speed > 45) r.aiBoostT = 0.8 + rand() * 0.8;
   if (jump && r.boost > 0.3 && sdiff(jump.i, r.idx) * SEG < 90) r.aiBoostT = Math.max(r.aiBoostT, 0.3);   // 飛び越し用の台へはブーストして入る
   c.boost = r.aiBoostT > 0;
 }
@@ -3378,7 +3472,10 @@ function updateVisual(r, dt, t) {
     if (Math.abs(r.tumble) >= Math.PI * 2) { r.tumble = 0; r.tumbleV = 0; r.body.rotation.z = roll; }
     else r.body.rotation.z = roll + r.tumble;
   } else r.body.rotation.z += (roll - r.body.rotation.z) * Math.min(1, dt * 6);
-  r.craft.update(t, r.ctrl.throttle ? 1 : 0, r.boosting, state === 'race' || state === 'result');   // スタートまで噴射しない
+  // 機体選択の画面では、Shift を押している間だけ、選んでいる機体のブースト（蓋が開いて炎が噴き出す）を見せる
+  const preview = state === 'title' && r.isPlayer && !AUTO && !demo && !!(keys.ShiftLeft || keys.ShiftRight);
+  if (preview) r.craft.update(t, 1, true, true);
+  else r.craft.update(t, r.ctrl.throttle ? 1 : 0, r.boosting, state === 'race' || state === 'result');   // スタートまで噴射しない
   // ブースト（ボタン・加速パネル）に入った瞬間に「ドンッ」。連打で出続けないよう 0.6 秒あける
   r._burstCD = (r._burstCD || 0) - dt;
   if (r.boosting && !r._wasBoost && r._burstCD <= 0 && (state === 'race' || state === 'result')) {
