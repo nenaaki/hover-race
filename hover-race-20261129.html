@@ -4110,7 +4110,7 @@ function waterContact(r) {
       waterfall.punch(r.x, r.y + 1, r.z, simTime);                            // 滝に機体の形の穴が開く
       waterBurst(r.x, r.y + 1.5, r.z, r.vx, r.vz, 160, 12);                    // 前へ叩き出されるしぶき
       waterBurst(r.x, r.y + 3, r.z, r.vx * 0.3, r.vz * 0.3, 80, 6);           // 頭上から降りかかる水
-      if (near) { sfxSplash(1.4); shake = Math.max(shake, 1.0); haze.wet(1); }   // 画面が濡れる
+      if (near) { sfxFall(1); shake = Math.max(shake, 1.0); haze.wet(1); }   // 画面が濡れる
     }
     r.inFall = inFall;
   }
@@ -4120,7 +4120,7 @@ function waterContact(r) {
     if (prev && prev !== sd && Math.abs(_wv.z) < 10 && Math.abs(_wv.x) < curtains.halfWidth && _wv.y < curtains.archTop(_wv.x) + 2) {
       curtains.splash(e, _wv.x, _wv.y + 0.6, simTime, 5);
       waterBurst(r.x, r.y + 1.2, r.z, r.vx, r.vz, 80, 7);
-      if (near) { sfxSplash(0.8); shake = Math.max(shake, 0.5); haze.wet(0.5); }
+      if (near) { sfxCurtain(1); shake = Math.max(shake, 0.5); haze.wet(0.5); }
     }
   });
 }
@@ -4696,13 +4696,34 @@ function sfxPop() {   // 花火：短い破裂音と、ぱちぱちはぜる音
     s.connect(hp); hp.connect(g); g.connect(audio.master); s.start(t0, Math.random()); s.stop(t0 + 0.3);
   }
 }
-function sfxSplash(m) {   // 水が弾ける「バシャッ」：高めの雑音を短く落とす
+// 雑音を 1 つ鳴らす：filter の種類と周波数の動き、音量の立ち上がりと減衰を指定する
+function noiseHit(t0, o) {
+  const c = audio.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+  s.buffer = audio.buf; s.loop = true; s.playbackRate.value = o.rate || 1;   // 途中から鳴らしても途切れないよう繰り返す
+  f.type = o.type; f.Q.value = o.q || 0.7;
+  f.frequency.setValueAtTime(o.f0, t0); f.frequency.exponentialRampToValueAtTime(o.f1 || o.f0, t0 + o.dur);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(o.vol, t0 + (o.atk || 0.01));
+  if (o.hold) g.gain.setValueAtTime(o.vol, t0 + (o.atk || 0.01) + o.hold);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + o.dur);
+  s.connect(f); f.connect(g); g.connect(audio.master); s.start(t0, Math.random() * 1.5); s.stop(t0 + o.dur + 0.05);
+}
+function sfxFall(m) {   // 滝に突っ込む「ドザァ」：低い「ド」の塊と、長く尾を引く水の「ザァー」
   if (!audio) return;
-  const t = audio.ctx.currentTime, s = audio.ctx.createBufferSource(), g = audio.ctx.createGain(), bp = audio.ctx.createBiquadFilter();
-  s.buffer = audio.buf; s.playbackRate.value = 1.3; bp.type = 'bandpass'; bp.Q.value = 0.7;
-  bp.frequency.setValueAtTime(2600, t); bp.frequency.exponentialRampToValueAtTime(700, t + 0.5);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.7 * m, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
-  s.connect(bp); bp.connect(g); g.connect(audio.master); s.start(t); s.stop(t + 0.65);
+  const t = audio.ctx.currentTime;
+  noiseHit(t, { type: 'lowpass', f0: 420, f1: 90, dur: 0.45, vol: 0.9 * m, atk: 0.008, rate: 0.6 });                     // ド（重い水の塊がぶつかる）
+  blip(62, 0.35, 'sine', 0.3 * m);
+  noiseHit(t + 0.04, { type: 'bandpass', f0: 1800, f1: 650, q: 0.45, dur: 1.5, vol: 0.55 * m, atk: 0.07, hold: 0.35, rate: 1 });   // ザァー（降りかかる水）
+  noiseHit(t + 0.06, { type: 'highpass', f0: 4200, f1: 2400, dur: 1.1, vol: 0.16 * m, atk: 0.05, hold: 0.25, rate: 1.4 });         // しぶきの細かいシャー
+}
+function sfxCurtain(m) {   // 水幕を破る「パシャン」：鋭い「パ」と、明るく短い「シャン」、あとから水滴がぱらぱら
+  if (!audio) return;
+  const t = audio.ctx.currentTime;
+  noiseHit(t, { type: 'bandpass', f0: 2600, f1: 1200, q: 1.2, dur: 0.07, vol: 0.85 * m, atk: 0.002, rate: 1.8 });       // パ（水面をはたく）
+  noiseHit(t + 0.03, { type: 'bandpass', f0: 5200, f1: 2600, q: 0.8, dur: 0.38, vol: 0.45 * m, atk: 0.012, rate: 1.5 }); // シャン（散る水）
+  for (let k = 0; k < 5; k++) {                                                                                            // ぱらぱら落ちる水滴
+    const t0 = t + 0.12 + Math.random() * 0.35;
+    noiseHit(t0, { type: 'bandpass', f0: 3000 + Math.random() * 3000, q: 6, dur: 0.04, vol: 0.12 * m, atk: 0.002, rate: 2 });
+  }
 }
 function sfxBoom() {   // 爆発：低い雑音の「ドン」と、尾を引く響き
   if (!audio) return;
